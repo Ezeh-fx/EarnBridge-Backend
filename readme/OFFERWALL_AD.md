@@ -62,10 +62,12 @@ Security:
 
 - `X-Offerwall-Ad-Signature: sha256=<hex>` must equal
   HMAC-SHA256 of the **exact raw request body**, keyed with
-  `OFFERWALLAD_CALLBACK_SECRET`. `express.json` captures `req.rawBody`
-  for this; re-serializing `req.body` would not match.
-- The `password` body field must equal the same secret (second factor
-  inside the signed body).
+  `OFFERWALLAD_SIGNING_SECRET` (the postback's separate "signing key").
+  `express.json` captures `req.rawBody` for this; re-serializing
+  `req.body` would not match.
+- The `password` body field must equal `OFFERWALLAD_CALLBACK_SECRET`
+  (the postback's "callback password") — a second factor inside the
+  signed body.
 - The route is excluded from Arcjet bot rules in `app.ts`.
 
 Responses: HTTP `200` acknowledges an accepted callback — processed,
@@ -73,7 +75,8 @@ duplicate, unknown user, ignored, or malformed — so the provider does
 not retry it. HTTP `403` only for missing/invalid signature or
 password. Transient failures such as a database outage return HTTP
 `500` so offerwall.ad retries; idempotency makes retries safe. HTTP
-`503` when `OFFERWALLAD_CALLBACK_SECRET` is not configured.
+`503` when either `OFFERWALLAD_CALLBACK_SECRET` or
+`OFFERWALLAD_SIGNING_SECRET` is not configured.
 
 ## Processing rules
 
@@ -109,7 +112,8 @@ password. Transient failures such as a database outage return HTTP
 | --- | --- |
 | `OFFERWALL_PROVIDER` | `ayet` or `offerwallad` (default `ayet`) |
 | `OFFERWALLAD_WALL_URL` | Hosted wall URL from the offerwall.ad dashboard |
-| `OFFERWALLAD_CALLBACK_SECRET` | Shared callback password; also the HMAC key |
+| `OFFERWALLAD_CALLBACK_SECRET` | Shared callback password (body `password` field) |
+| `OFFERWALLAD_SIGNING_SECRET` | Signing key for the HMAC signature header |
 | `REWARD_SHARE_BPS` | User share of each payout in basis points |
 | `CURRENCY_CODE` | Currency stored on ledger entries (default USD) |
 

@@ -77,9 +77,15 @@ const envSchema = z.object({
     preprocessEmptyString,
     httpUrlSchema.optional()
   ),
-  // Shared callback password configured on the offerwall.ad postback. Also
-  // used as the HMAC key for X-Offerwall-Ad-Signature over the raw body.
+  // Shared callback password configured on the offerwall.ad postback. Sent
+  // back as the `password` field inside the signed body.
   OFFERWALLAD_CALLBACK_SECRET: z.preprocess(
+    preprocessEmptyString,
+    z.string().min(1).max(256).optional()
+  ),
+  // Separate signing key from the postback config ("rotate signing key").
+  // Keys the HMAC-SHA256 in X-Offerwall-Ad-Signature over the raw body.
+  OFFERWALLAD_SIGNING_SECRET: z.preprocess(
     preprocessEmptyString,
     z.string().min(1).max(256).optional()
   ),
