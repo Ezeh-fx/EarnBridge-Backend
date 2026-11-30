@@ -524,10 +524,37 @@ interface OfferwallAdFields {
 
 // offerwall.ad sends one postback per lifecycle event (approved, held,
 // released, reversed, rejected). Several events can share a transaction_id,
-// so the CallbackEvent dedupe key includes the event name while financial
-// ledger entries key off the bare transaction_id.
-const offerwallAdDedupeId = (transactionId: string, event?: string): string =>
-  `${transactionId}:${event ?? 'unknown'}`;
+// so the CallbackEvent dedupe key includes the event name (falling back to
+// the lifecycle status) while financial ledger entries key off the bare
+// transaction_id.
+const offerwallAdDedupeId = (
+  transactionId: string,
+  event?: string,
+  status?: string
+): string => `${transactionId}:${event ?? status ?? 'unknown'}`;
+
+// LedgerEntry.externalTransactionId is globally unique across providers, so
+// offerwall.ad identities are namespaced to avoid colliding with ayeT
+// transaction IDs.
+const offerwallAdLedgerId = (transactionId: string): string =>
+  `${OFFERWALLAD_PROVIDER}:${transactionId}`;
+
+// The stored rawQuery must never contain the shared callback password.
+const sanitizeOfferwallAdRawBody = (rawBody: string): string => {
+  try {
+    const parsed: unknown = JSON.parse(rawBody);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const { password: _password, ...rest } = parsed as Record<
+        string,
+        unknown
+      >;
+      return JSON.stringify(rest);
+    }
+  } catch {
+    // Not JSON; store as-is (it cannot contain a structured password field).
+  }
+  return rawBody;
+};
 
 const isOfferwallAdDuplicate = (
   err: unknown,
@@ -590,7 +617,11 @@ const offerwallAdToFields = (
 
   return {
     transactionId,
-    dedupeTransactionId: offerwallAdDedupeId(transactionId, input.event),
+    dedupeTransactionId: offerwallAdDedupeId(
+      transactionId,
+      input.event,
+      status
+    ),
     subid,
     event: input.event,
     status,
@@ -599,7 +630,7 @@ const offerwallAdToFields = (
     payoutRaw,
     isReversal: status === 'reversed' || input.event === 'conversion.reversed',
     isTest: input.test === true,
-    rawBody,
+    rawBody: sanitizeOfferwallAdRawBody(rawBody),
   };
 };
 
@@ -611,9 +642,94 @@ const offerwallAdRewardExists = async (
   transactionId: string
 ): Promise<boolean> =>
   (await LedgerEntry.exists({
-    externalTransactionId: transactionId,
+    externalTransactionId: offerwallAdLedgerId(transactionId),
     type: 'reward',
   })) !== null;
+
+// A reversal can arrive before the reward it reverses (provider retries and
+// reordering). Those are stored as 'error'/ORIGINAL_NOT_FOUND under their
+// event dedupe key; when the reward commits, apply each pending debit in the
+// same transaction so the reversal takes effect exactly once. The pending
+// event's sanitized rawQuery still carries the original transaction_id.
+const reconcileOfferwallAdPendingReversals = async (
+  session: mongoose.ClientSession,
+  rewardTransactionId: string,
+  rewardEntry: {
+    _id: mongoose.Types.ObjectId;
+    amountMicroUsd: number;
+    networkPayoutMicroUsd?: number;
+  },
+  userId: mongoose.Types.ObjectId
+): Promise<void> => {
+  const pending = await CallbackEvent.find({
+    provider: OFFERWALLAD_PROVIDER,
+    isChargeback: true,
+    status: 'error',
+    error: 'ORIGINAL_NOT_FOUND',
+  }).session(session);
+
+  for (const event of pending) {
+    let txid: unknown;
+    try {
+      txid = (
+        JSON.parse(event.rawQuery ?? '{}') as { transaction_id?: unknown }
+      ).transaction_id;
+    } catch {
+      continue;
+    }
+    if (
+      txid !== rewardTransactionId ||
+      !event.user?.equals(userId) ||
+      event.payoutMicroUsd === undefined
+    ) {
+      continue;
+    }
+
+    const debitMicroUsd = reversalDebitMicroUsd(
+      event.payoutMicroUsd,
+      rewardEntry
+    );
+
+    let reversalEntryId: mongoose.Types.ObjectId | undefined;
+    if (debitMicroUsd !== 0) {
+      const [reversalEntry] = await LedgerEntry.create(
+        [
+          {
+            user: userId,
+            type: 'reversal',
+            amountMicroUsd: debitMicroUsd,
+            networkPayoutMicroUsd: event.payoutMicroUsd,
+            currency: env.CURRENCY_CODE,
+            externalTransactionId: offerwallAdLedgerId(event.transactionId),
+            callbackEventId: event._id,
+            relatedEntryId: rewardEntry._id,
+            availableAt: new Date(),
+          },
+        ],
+        { session }
+      );
+      reversalEntryId = reversalEntry._id;
+
+      await Wallet.findOneAndUpdate(
+        { user: userId },
+        { $inc: { availableMicroUsd: debitMicroUsd } },
+        { session }
+      );
+    }
+
+    await CallbackEvent.updateOne(
+      { _id: event._id },
+      {
+        $set: {
+          status: 'processed',
+          processedAt: new Date(),
+          ...(reversalEntryId ? { ledgerEntryId: reversalEntryId } : {}),
+        },
+      },
+      { session }
+    );
+  }
+};
 
 const processOfferwallAdReward = async (
   fields: OfferwallAdFields,
@@ -664,7 +780,7 @@ const processOfferwallAdReward = async (
             amountMicroUsd: creditMicroUsd,
             networkPayoutMicroUsd: payoutMicroUsd,
             currency: env.CURRENCY_CODE,
-            externalTransactionId: fields.transactionId,
+            externalTransactionId: offerwallAdLedgerId(fields.transactionId),
             callbackEventId: event._id,
             availableAt: new Date(),
           },
@@ -688,6 +804,13 @@ const processOfferwallAdReward = async (
           },
         },
         { session }
+      );
+
+      await reconcileOfferwallAdPendingReversals(
+        session,
+        fields.transactionId,
+        entry,
+        user._id
       );
     });
     return 'processed';
@@ -715,9 +838,10 @@ const processOfferwallAdReversal = async (
   }
 
   // offerwall.ad reuses the conversion's transaction_id on the reversed
-  // postback, so the original reward is found by externalTransactionId.
+  // postback, so the original reward is found by its namespaced
+  // externalTransactionId.
   const originalEntry = await LedgerEntry.findOne({
-    externalTransactionId: fields.transactionId,
+    externalTransactionId: offerwallAdLedgerId(fields.transactionId),
     type: 'reward',
   });
 
@@ -737,7 +861,7 @@ const processOfferwallAdReversal = async (
     return 'ignored';
   }
 
-  const reversalExternalId = `${fields.transactionId}:${fields.event ?? 'reversed'}`;
+  const reversalExternalId = offerwallAdLedgerId(fields.dedupeTransactionId);
 
   const session = await mongoose.startSession();
   try {

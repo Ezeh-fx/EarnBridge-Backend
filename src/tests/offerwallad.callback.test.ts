@@ -178,7 +178,7 @@ describe('offerwall.ad callback routes', { timeout: 30000 }, () => {
     expect(entry?.type).toBe('reward');
     expect(entry?.amountMicroUsd).toBe(CREDIT_125);
     expect(entry?.networkPayoutMicroUsd).toBe(1_250_000);
-    expect(entry?.externalTransactionId).toBe('oad-tx-1');
+    expect(entry?.externalTransactionId).toBe('offerwallad:oad-tx-1');
     expect(entry?.user.toString()).toBe(user._id.toString());
 
     const wallet = await Wallet.findOne({ user: user._id });
@@ -187,6 +187,9 @@ describe('offerwall.ad callback routes', { timeout: 30000 }, () => {
     const event = await CallbackEvent.findOne({});
     expect(event?.provider).toBe('offerwallad');
     expect(event?.status).toBe('processed');
+    // The shared callback password must never be persisted.
+    expect(event?.rawQuery).not.toContain(SECRET);
+    expect(event?.rawQuery).toContain('oad-tx-1');
   });
 
   it('never credits the same conversion twice across lifecycle events', async () => {
@@ -278,6 +281,57 @@ describe('offerwall.ad callback routes', { timeout: 30000 }, () => {
 
     const wallet = await Wallet.findOne({ user: user._id });
     expect(wallet?.availableMicroUsd).toBe(0);
+  });
+
+  it('applies a reversal that arrived before its reward', async () => {
+    const user = await createVerifiedUser('oad-earlyrev@example.com');
+
+    const early = await postEvent(
+      eventPayload(user.publicId, {
+        transaction_id: 'oad-tx-early',
+        event: 'conversion.reversed',
+        status: 'reversed',
+        payout: -1.25,
+      })
+    ).expect(200);
+    expect(early.body.data.status).toBe('error');
+
+    const pending = await CallbackEvent.findOne({});
+    expect(pending?.status).toBe('error');
+    expect(pending?.error).toBe('ORIGINAL_NOT_FOUND');
+
+    const reward = await postEvent(
+      eventPayload(user.publicId, { transaction_id: 'oad-tx-early' })
+    ).expect(200);
+    expect(reward.body.data.status).toBe('processed');
+
+    const wallet = await Wallet.findOne({ user: user._id });
+    expect(wallet?.availableMicroUsd).toBe(0);
+
+    const reversalEntry = await LedgerEntry.findOne({ type: 'reversal' });
+    expect(reversalEntry?.amountMicroUsd).toBe(-CREDIT_125);
+
+    const reconciled = await CallbackEvent.findOne({
+      transactionId: 'oad-tx-early:conversion.reversed',
+    });
+    expect(reconciled?.status).toBe('processed');
+    expect(reconciled?.ledgerEntryId?.toString()).toBe(
+      reversalEntry!._id.toString()
+    );
+
+    // A resent reversal must not debit a second time.
+    const resend = await postEvent(
+      eventPayload(user.publicId, {
+        transaction_id: 'oad-tx-early',
+        event: 'conversion.reversed',
+        status: 'reversed',
+        payout: -1.25,
+      })
+    ).expect(200);
+    expect(resend.body.data.status).toBe('duplicate');
+    const walletAfter = await Wallet.findOne({ user: user._id });
+    expect(walletAfter?.availableMicroUsd).toBe(0);
+    expect(await LedgerEntry.countDocuments({ type: 'reversal' })).toBe(1);
   });
 
   it('acknowledges malformed verified callbacks without crediting', async () => {

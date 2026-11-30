@@ -536,13 +536,24 @@ export const openApiSpec = {
         tags: ['callbacks'],
         summary: 'offerwall.ad publisher postback',
         description:
-          'Public endpoint called by offerwall.ad servers (JSON webhook) for conversion lifecycle events: approved, held, released, reversed, rejected. Protected by the X-Offerwall-Ad-Signature HMAC-SHA256 signature over the raw request body plus the shared callback password field; excluded from bot protection. Always returns 200 for verified callbacks, including duplicates and unprocessable ones, so offerwall.ad does not retry. Configure the postback URL in the offerwall.ad dashboard under Publisher Postbacks.',
+          'Public endpoint called by offerwall.ad servers (JSON webhook) for conversion lifecycle events: approved, held, released, reversed, rejected. Protected by the X-Offerwall-Ad-Signature HMAC-SHA256 signature over the raw request body plus the shared callback password field; excluded from bot protection. HTTP 200 acknowledges an accepted callback — processed, duplicate, unknown user, ignored, or malformed — so offerwall.ad does not retry it. Transient failures such as a database outage return a non-200 (500) so the provider retries; idempotency makes retries safe. Configure the postback URL in the offerwall.ad dashboard under Publisher Postbacks.',
+        parameters: [
+          {
+            name: 'X-Offerwall-Ad-Signature',
+            in: 'header',
+            required: true,
+            schema: { type: 'string' },
+            description:
+              'HMAC-SHA256 of the exact raw request body keyed with the shared callback secret, formatted as sha256=<hex>.',
+          },
+        ],
         requestBody: {
           required: true,
           content: {
             'application/json': {
               schema: {
                 type: 'object',
+                required: ['transaction_id', 'password'],
                 properties: {
                   transaction_id: {
                     type: 'string',
@@ -575,7 +586,14 @@ export const openApiSpec = {
                     type: 'boolean',
                     description: 'True for dashboard tester events; never credits.',
                   },
+                  password: {
+                    type: 'string',
+                    maxLength: 256,
+                    description:
+                      'Shared callback password configured on the postback; must equal the HMAC secret.',
+                  },
                 },
+                additionalProperties: false,
               },
             },
           },

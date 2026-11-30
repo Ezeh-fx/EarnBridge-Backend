@@ -31,11 +31,11 @@ export const ayetCallbackSchema = z.strictObject({
 
 export type AyetCallbackInput = z.infer<typeof ayetCallbackSchema>;
 
-// offerwall.ad JSON publisher postback. The payload shape is defined by the
-// provider's macro set, but it can grow fields, so unknown keys are stripped
-// rather than rejected — every field we act on is still type-checked, and the
-// HMAC over the raw body authenticates whatever they send.
-export const offerwallAdCallbackSchema = z.object({
+// offerwall.ad JSON publisher postback. Strict like the ayeT schema: the
+// macro set is fixed in the postback config, so an unexpected field means the
+// integration drifted and the event is recorded as malformed rather than
+// silently processed.
+export const offerwallAdCallbackSchema = z.strictObject({
   transaction_id: z.string().min(1).max(128),
   event_id: z.string().max(128).optional(),
   event: z.string().max(128).optional(),
@@ -46,14 +46,21 @@ export const offerwallAdCallbackSchema = z.object({
   offer_id: z.union([z.number(), z.string()]).optional(),
   offer_name: z.string().max(300).optional(),
   click_id: z.union([z.number(), z.string()]).optional(),
+  click_token: z.string().max(256).optional(),
   payout: z.union([z.number(), z.string()]).optional(),
   currency: z.string().max(16).optional(),
+  amount: z.union([z.number(), z.string()]).optional(),
   reward: z.union([z.number(), z.string()]).optional(),
+  reward_amount: z.union([z.number(), z.string()]).optional(),
   reward_name: z.string().max(64).optional(),
+  reward_multiplier: z.union([z.number(), z.string()]).optional(),
   network: z.string().max(64).optional(),
+  source: z.string().max(64).optional(),
   campaign_id: z.union([z.number(), z.string()]).optional(),
+  timestamp: z.union([z.string(), z.number()]).optional(),
   unix_timestamp: z.union([z.number(), z.string()]).optional(),
   test: z.boolean().optional(),
+  simulated_event: z.string().max(128).optional(),
   password: z.string().max(256).optional(),
 });
 

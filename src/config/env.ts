@@ -81,7 +81,7 @@ const envSchema = z.object({
   // used as the HMAC key for X-Offerwall-Ad-Signature over the raw body.
   OFFERWALLAD_CALLBACK_SECRET: z.preprocess(
     preprocessEmptyString,
-    z.string().min(1).optional()
+    z.string().min(1).max(256).optional()
   ),
   REWARD_SHARE_BPS: z.coerce.number().int().min(0).max(10000).default(7000),
   CURRENCY_CODE: z.string().default('USD'),
