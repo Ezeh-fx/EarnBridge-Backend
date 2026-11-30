@@ -83,8 +83,8 @@ export const openApiSpec = {
     { name: 'health', description: 'Service health checks' },
     { name: 'auth', description: 'Registration, login, sessions, and password flows' },
     { name: 'me', description: 'Authenticated user endpoints' },
-    { name: 'offerwall', description: 'ayeT offerwall integration' },
-    { name: 'callbacks', description: 'ayeT server-to-server callbacks' },
+    { name: 'offerwall', description: 'Offerwall provider integration' },
+    { name: 'callbacks', description: 'Offerwall provider server-to-server callbacks' },
   ],
   components: {
     securitySchemes: {
@@ -440,9 +440,9 @@ export const openApiSpec = {
     '/v1/offerwall/link': {
       get: {
         tags: ['offerwall'],
-        summary: 'Get the ayeT offerwall URL',
+        summary: 'Get the offerwall URL',
         description:
-          'Returns the Web Offerwall URL for the signed-in user. The externalIdentifier is the user\'s opaque public ID, which ayeT returns in callbacks.',
+          'Returns the offerwall URL for the signed-in user from the configured provider (OFFERWALL_PROVIDER). The user identifier is the user\'s opaque public ID, which the provider returns in callbacks.',
         security: cookieAuth,
         responses: {
           200: dataResponse({
@@ -526,6 +526,80 @@ export const openApiSpec = {
             },
             required: ['status'],
           }),
+          403: errorResponse,
+          503: errorResponse,
+        },
+      },
+    },
+    '/v1/callbacks/offerwall-ad': {
+      post: {
+        tags: ['callbacks'],
+        summary: 'offerwall.ad publisher postback',
+        description:
+          'Public endpoint called by offerwall.ad servers (JSON webhook) for conversion lifecycle events: approved, held, released, reversed, rejected. Protected by the X-Offerwall-Ad-Signature HMAC-SHA256 signature over the raw request body plus the shared callback password field; excluded from bot protection. Always returns 200 for verified callbacks, including duplicates and unprocessable ones, so offerwall.ad does not retry. Configure the postback URL in the offerwall.ad dashboard under Publisher Postbacks.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  transaction_id: {
+                    type: 'string',
+                    description: 'Unique conversion transaction ID.',
+                  },
+                  event_id: { type: 'string' },
+                  event: {
+                    type: 'string',
+                    description:
+                      'Lifecycle event name, e.g. conversion.approved, conversion.reversed.',
+                  },
+                  status: {
+                    type: 'string',
+                    description: 'approved, held, reversed, or rejected.',
+                  },
+                  subid: {
+                    type: 'string',
+                    description: 'The user public ID passed as uid in the offerwall link.',
+                  },
+                  visitor_subid: { type: 'string' },
+                  conversion_id: {},
+                  offer_id: {},
+                  offer_name: { type: 'string' },
+                  click_id: {},
+                  payout: {
+                    description: 'Publisher payout amount in the payout currency.',
+                  },
+                  currency: { type: 'string' },
+                  test: {
+                    type: 'boolean',
+                    description: 'True for dashboard tester events; never credits.',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: dataResponse({
+            type: 'object',
+            properties: {
+              status: {
+                type: 'string',
+                enum: [
+                  'processed',
+                  'reversal_processed',
+                  'duplicate',
+                  'unknown_user',
+                  'ignored',
+                  'malformed',
+                  'error',
+                ],
+              },
+            },
+            required: ['status'],
+          }),
+          400: errorResponse,
           403: errorResponse,
           503: errorResponse,
         },

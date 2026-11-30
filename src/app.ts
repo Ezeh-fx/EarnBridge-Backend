@@ -100,7 +100,16 @@ if (env.ARCJET_KEY) {
   });
 }
 
-app.use(express.json({ limit: '10kb' }));
+app.use(
+  express.json({
+    limit: '10kb',
+    // Keep the exact bytes: offerwall.ad signs the raw body, so the parsed
+    // object cannot be re-serialized for verification.
+    verify: (req, _res, buf) => {
+      (req as express.Request).rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: false, limit: '10kb' }));
 app.use(cookieParser());
 app.use(xssSanitizer);
