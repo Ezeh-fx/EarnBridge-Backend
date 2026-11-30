@@ -16,4 +16,5 @@ process.env.AYET_ADSLOT_ID ??= 'test-offerwall-adslot';
 process.env.AYET_REWARDED_VIDEO_ADSLOT_ID ??= 'test-video-adslot';
 process.env.AYET_CALLBACK_SECRET ??= 'test-ayet-callback-secret';
 process.env.OFFERWALLAD_CALLBACK_SECRET ??= 'test-offerwallad-callback-secret';
+process.env.OFFERWALLAD_SIGNING_SECRET ??= 'test-offerwallad-signing-secret';
 process.env.OFFERWALLAD_WALL_URL ??= 'https://offerwall.ad/wall/test-wall-id';

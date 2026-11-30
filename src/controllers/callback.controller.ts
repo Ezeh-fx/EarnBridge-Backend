@@ -95,8 +95,9 @@ export const ayetCallback = asyncHandler(
 // retry; only unverified requests are rejected.
 export const offerwallAdCallback = asyncHandler(
   async (req: Request, res: Response) => {
-    const secret = env.OFFERWALLAD_CALLBACK_SECRET;
-    if (!secret) {
+    const password = env.OFFERWALLAD_CALLBACK_SECRET;
+    const signingSecret = env.OFFERWALLAD_SIGNING_SECRET;
+    if (!password || !signingSecret) {
       throw AppError.serviceUnavailable(
         'CALLBACK_NOT_CONFIGURED',
         'Callback verification is not configured'
@@ -114,7 +115,7 @@ export const offerwallAdCallback = asyncHandler(
       req.get(OFFERWALLAD_HEADERS.signature)
     );
 
-    if (!verifyOfferwallAdSignature(req.rawBody, signature, secret)) {
+    if (!verifyOfferwallAdSignature(req.rawBody, signature, signingSecret)) {
       throw AppError.forbidden(
         'INVALID_SIGNATURE',
         'Invalid callback signature'
@@ -133,7 +134,7 @@ export const offerwallAdCallback = asyncHandler(
     // The shared password is a second factor inside the signed body: it is
     // covered by the HMAC, so checking it after signature verification cannot
     // be bypassed, and it catches a secret mismatch on the provider side.
-    if (!verifyOfferwallAdPassword(parsed.data.password, secret)) {
+    if (!verifyOfferwallAdPassword(parsed.data.password, password)) {
       throw AppError.forbidden(
         'INVALID_SIGNATURE',
         'Invalid callback credentials'

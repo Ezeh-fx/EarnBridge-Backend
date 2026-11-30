@@ -590,7 +590,7 @@ export const openApiSpec = {
                     type: 'string',
                     maxLength: 256,
                     description:
-                      'Shared callback password configured on the postback; must equal the HMAC secret.',
+                      'Shared callback password configured on the postback (distinct from the HMAC signing key).',
                   },
                 },
                 additionalProperties: false,

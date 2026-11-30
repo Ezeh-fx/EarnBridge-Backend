@@ -30,9 +30,10 @@ vi.mock('../lib/google', () => ({
 let replSet: MongoMemoryReplSet;
 let sentOtp: string | undefined;
 
-const SECRET = env.OFFERWALLAD_CALLBACK_SECRET as string;
+const PASSWORD = env.OFFERWALLAD_CALLBACK_SECRET as string;
+const SIGNING_SECRET = env.OFFERWALLAD_SIGNING_SECRET as string;
 
-const signBody = (body: string, secret: string = SECRET): string =>
+const signBody = (body: string, secret: string = SIGNING_SECRET): string =>
   `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 
 const postEvent = (
@@ -79,7 +80,7 @@ const eventPayload = (
   network: 'adscend',
   unix_timestamp: 1796035169,
   test: false,
-  password: SECRET,
+  password: PASSWORD,
   ...overrides,
 });
 
@@ -188,7 +189,7 @@ describe('offerwall.ad callback routes', { timeout: 30000 }, () => {
     expect(event?.provider).toBe('offerwallad');
     expect(event?.status).toBe('processed');
     // The shared callback password must never be persisted.
-    expect(event?.rawQuery).not.toContain(SECRET);
+    expect(event?.rawQuery).not.toContain(PASSWORD);
     expect(event?.rawQuery).toContain('oad-tx-1');
   });
 
@@ -335,7 +336,7 @@ describe('offerwall.ad callback routes', { timeout: 30000 }, () => {
   });
 
   it('acknowledges malformed verified callbacks without crediting', async () => {
-    const res = await postEvent({ hello: 'world', password: SECRET }).expect(
+    const res = await postEvent({ hello: 'world', password: PASSWORD }).expect(
       200
     );
     expect(res.body.data.status).toBe('malformed');
