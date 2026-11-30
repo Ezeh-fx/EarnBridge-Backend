@@ -68,6 +68,21 @@ const envSchema = z.object({
   AYET_REWARDED_VIDEO_ADSLOT_ID: z.string().optional(),
   AYET_CALLBACK_SECRET: z.string().optional(),
   AYET_CALLBACK_IP_WHITELIST: z.string().optional(),
+  // Active offerwall provider. 'ayet' is the long-term provider; switch back
+  // once ayeT-Studios approves the account.
+  OFFERWALL_PROVIDER: z.enum(['ayet', 'offerwallad']).default('ayet'),
+  // Hosted wall URL from the offerwall.ad dashboard, e.g.
+  // https://offerwall.ad/wall/<wall-id> — uid is appended per user.
+  OFFERWALLAD_WALL_URL: z.preprocess(
+    preprocessEmptyString,
+    httpUrlSchema.optional()
+  ),
+  // Shared callback password configured on the offerwall.ad postback. Also
+  // used as the HMAC key for X-Offerwall-Ad-Signature over the raw body.
+  OFFERWALLAD_CALLBACK_SECRET: z.preprocess(
+    preprocessEmptyString,
+    z.string().min(1).max(256).optional()
+  ),
   REWARD_SHARE_BPS: z.coerce.number().int().min(0).max(10000).default(7000),
   CURRENCY_CODE: z.string().default('USD'),
   MIN_WITHDRAWAL_AMOUNT: z.coerce.number().int().min(0).default(1000),

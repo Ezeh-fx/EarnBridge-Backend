@@ -30,3 +30,38 @@ export const ayetCallbackSchema = z.strictObject({
 });
 
 export type AyetCallbackInput = z.infer<typeof ayetCallbackSchema>;
+
+// offerwall.ad JSON publisher postback. Strict like the ayeT schema: the
+// macro set is fixed in the postback config, so an unexpected field means the
+// integration drifted and the event is recorded as malformed rather than
+// silently processed.
+export const offerwallAdCallbackSchema = z.strictObject({
+  transaction_id: z.string().min(1).max(128),
+  event_id: z.string().max(128).optional(),
+  event: z.string().max(128).optional(),
+  status: z.string().max(32).optional(),
+  subid: z.string().max(128).optional(),
+  visitor_subid: z.string().max(128).optional(),
+  conversion_id: z.union([z.number(), z.string()]).optional(),
+  offer_id: z.union([z.number(), z.string()]).optional(),
+  offer_name: z.string().max(300).optional(),
+  click_id: z.union([z.number(), z.string()]).optional(),
+  click_token: z.string().max(256).optional(),
+  payout: z.union([z.number(), z.string()]).optional(),
+  currency: z.string().max(16).optional(),
+  amount: z.union([z.number(), z.string()]).optional(),
+  reward: z.union([z.number(), z.string()]).optional(),
+  reward_amount: z.union([z.number(), z.string()]).optional(),
+  reward_name: z.string().max(64).optional(),
+  reward_multiplier: z.union([z.number(), z.string()]).optional(),
+  network: z.string().max(64).optional(),
+  source: z.string().max(64).optional(),
+  campaign_id: z.union([z.number(), z.string()]).optional(),
+  timestamp: z.union([z.string(), z.number()]).optional(),
+  unix_timestamp: z.union([z.number(), z.string()]).optional(),
+  test: z.boolean().optional(),
+  simulated_event: z.string().max(128).optional(),
+  password: z.string().max(256).optional(),
+});
+
+export type OfferwallAdCallbackInput = z.infer<typeof offerwallAdCallbackSchema>;
